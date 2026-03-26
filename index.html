@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="style.css" />
+    <title>prj-vis-exp</title>
+
+    <script src="https://d3js.org/d3.v6.min.js" defer></script>
+
+    <!-- CodeMirror -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.5/codemirror.min.css" />
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.5/codemirror.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.5/mode/javascript/javascript.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.5/addon/edit/closebrackets.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.5/addon/edit/matchbrackets.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/vega@5/build/vega.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/vega-embed@6/build/vega-embed.min.js"></script>
+
+    <!-- Vega/Vega-Lite -->
+    <script src="https://cdn.jsdelivr.net/npm/vega@5"></script>
+    <script src="https://cdn.jsdelivr.net/npm/vega-lite@5"></script>
+    <script src="https://cdn.jsdelivr.net/npm/vega-embed@6"></script>
+
+</head>
+
+<style>
+    body {
+        margin: 0;
+        font-family: "Inter", "Noto Sans KR", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        background: #f8fafc;
+        color: #0f172a;
+    }
+    .exp-shell {
+        max-width: 1400px;
+        margin: 0 auto;
+        padding: 24px 18px 48px;
+        box-sizing: border-box;
+    }
+    .hero {
+        background: linear-gradient(135deg, #e0f2fe 0%, #f5f3ff 60%, #fff 100%);
+        border: 1px solid #e5e7eb;
+        border-radius: 14px;
+        padding: 18px 20px;
+        box-shadow: 0 10px 24px rgba(0,0,0,0.06);
+        margin-bottom: 18px;
+    }
+    .hero-title {
+        margin: 4px 0 8px;
+        font-size: 22px;
+        font-weight: 800;
+        letter-spacing: -0.01em;
+        color: #0f172a;
+    }
+    .hero-sub {
+        margin: 0;
+        color: #475569;
+        font-size: 14px;
+    }
+    .layout-body {
+        display: grid;
+        grid-template-columns: 1.05fr 0.95fr;
+        gap: 18px;
+        align-items: start;
+    }
+    .card {
+        background: #fff;
+        border: 1px solid #e5e7eb;
+        border-radius: 12px;
+        padding: 14px 16px;
+        box-shadow: 0 8px 18px rgba(0,0,0,0.05);
+        box-sizing: border-box;
+    }
+    .card + .card { margin-top: 12px; }
+    .card-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 8px;
+    }
+    .card-title {
+        font-size: 14px;
+        font-weight: 700;
+        color: #111827;
+    }
+    .pill-btn {
+        background: #1d4ed8;
+        color: #fff;
+        border: none;
+        border-radius: 10px;
+        padding: 7px 12px;
+        font-weight: 700;
+        cursor: pointer;
+        box-shadow: 0 6px 14px rgba(0,0,0,0.08);
+        transition: transform 0.15s ease, box-shadow 0.15s ease, background 0.2s ease;
+    }
+    .pill-btn:hover {
+        transform: translateY(-1px);
+        box-shadow: 0 10px 18px rgba(0,0,0,0.12);
+        background: #1e40af;
+    }
+    .inline-note { font-size: 12px; color: #64748b; }
+    textarea {
+        width: 100%;
+        box-sizing: border-box;
+        border: 1px solid #cbd5e1;
+        border-radius: 10px;
+        padding: 12px;
+        font-size: 13px;
+        font-family: "SFMono-Regular", Menlo, Consolas, monospace;
+        min-height: 120px;
+        resize: vertical;
+        background: #f8fafc;
+    }
+    #explanation { min-height: 120px; }
+    #question { min-height: 120px; }
+    .CodeMirror { border-radius: 10px; border: 1px solid #cbd5e1; }
+    .chart-card {
+        min-height: 520px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+    .chart-host {
+        width: 100%;
+        height: 100%;
+        min-height: 620px;
+        display: flex;
+        flex: 1 0 100%;
+        border: 1px dashed #e5e7eb;
+        border-radius: 12px;
+        background: #f9fafb;
+        align-items: stretch;
+        justify-content: stretch;
+        padding: 0;
+        box-sizing: border-box;
+    }
+    .d3chart-container {
+        width: 100%;
+        max-width: 100%;
+        height: 100%;
+        min-height: 620px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex: 1 0 100%;
+        border: 1px solid #e2e8f0;
+        background: #fafafa;
+        border-radius: 8px;
+        overflow: hidden;
+    }
+    .chart-host > .d3chart-container {
+        align-self: stretch;
+        width: 100% !important;
+        height: 100% !important;
+    }
+    .chart-host .vega-embed {
+        width: 100% !important;
+        height: 100% !important;
+        max-width: 100% !important;
+        max-height: 100% !important;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+    }
+    .d3chart-container > * {
+        margin: 0 auto;
+        max-width: 100%;
+        max-height: 100%;
+    }
+    .d3chart-container svg,
+    .d3chart-container canvas,
+    .d3chart-container .chart-canvas {
+        width: 100% !important;
+        height: 100% !important;
+        max-width: 100% !important;
+        max-height: 100% !important;
+        object-fit: contain;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+    .chart-canvas {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+    #chart {
+        width: 100%;
+        height: 100%;
+    }
+    #ops-info-box {
+        margin-top: 4px;
+        font-family: sans-serif;
+        font-size: 1.1em;
+        color: #c1121f;
+    }
+    #vg-tooltip-element {
+        position: absolute;
+        z-index: 1000;
+        max-width: 420px;
+        background: #fff;
+        color: #111827;
+        border: 1px solid #d1d5db;
+        border-radius: 8px;
+        box-shadow: 0 14px 34px rgba(0, 0, 0, 0.18);
+        padding: 10px 12px;
+        font-size: 13px;
+        line-height: 1.4;
+        font-family: "Inter", "Noto Sans KR", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        pointer-events: none;
+        opacity: 0;
+        visibility: hidden;
+        transform: translateY(-2px);
+        transition: opacity 0.12s ease, transform 0.12s ease;
+    }
+    #vg-tooltip-element table {
+        border-collapse: collapse;
+        width: 100%;
+    }
+    #vg-tooltip-element td {
+        padding: 2px 6px;
+        vertical-align: top;
+    }
+    #vg-tooltip-element td.key {
+        color: #6b7280;
+        font-weight: 600;
+        white-space: nowrap;
+    }
+    #vg-tooltip-element td.val {
+        color: #111827;
+        text-align: right;
+        word-break: break-word;
+        max-width: 280px;
+    }
+    #vg-tooltip-element tr:not(:last-child) td {
+        border-bottom: 1px solid #e5e7eb;
+    }
+    .qa-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+    }
+    .qa-col .sub-label {
+        font-size: 12px;
+        font-weight: 700;
+        color: #475569;
+        margin-bottom: 6px;
+    }
+    @media (max-width: 1024px) {
+        .layout-body { grid-template-columns: 1fr; }
+        .qa-grid { grid-template-columns: 1fr; }
+    }
+</style>
+</head>
+
+<body>
+<div class="exp-shell">
+<!--    <div class="hero">-->
+<!--        <div class="hero-title">Chart QA Playground</div>-->
+<!--        <p class="hero-sub">Vega-Lite 스펙을 수정하고 질문/연산을 실행하며 오른쪽 미리보기에서 바로 확인하세요.</p>-->
+<!--    </div>-->
+    <div class="layout-body">
+        <div class="left-col">
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-title">Vega-Lite Spec</div>
+                    <button id="render-chart-button" class="pill-btn">Render Chart</button>
+                </div>
+                <div id="vl-error" style="color: #dc2626; font-size: 0.9em;"></div>
+                <textarea id="vl-spec" placeholder="Paste Vega-Lite JSON here">
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v3.0.0-rc4.json",
+  "encoding": {
+    "y": {
+      "field": "rating",
+      "type": "quantitative"
+    },
+    "x": {
+      "field": "country",
+      "type": "nominal",
+      "sort": null
+    }
+  },
+  "data": {
+    "url": "data/test/data/bar_simple_ver.csv"
+  },
+  "mark": "bar"
+}
+  </textarea>
+            </div>
+
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-title">Question &amp; Answer</div>
+                    <button id="answer-button" class="pill-btn">Get Answer</button>
+                </div>
+                <div class="qa-grid">
+                    <div class="qa-col">
+                        <div class="sub-label">Question</div>
+                        <textarea id="question" placeholder="Question"></textarea>
+                    </div>
+                    <div class="qa-col">
+                        <div class="sub-label">Answer <span id="answer-status" class="status-label"></span></div>
+                        <textarea id="explanation" readonly>Baseline Explanation Here</textarea>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-title">ChartOps Spec <span id="ops-status" class="status-label"></span></div>
+                    <button id="run-ops-button" class="pill-btn">Run Operations</button>
+                </div>
+                <div id="ops-error" style="color: #dc2626; font-size: 0.9em;"></div>
+                <textarea id="ops-spec" placeholder="Paste Atomic-Ops JSON here"></textarea>
+            </div>
+        </div>
+
+        <div class="card chart-card">
+            <div class="card-header">
+                <div class="card-title">Chart Preview</div>
+                <button id="download-png-button" class="pill-btn">Save PNG</button>
+<!--                <span class="inline-note">변경 후 Render Chart를 눌러 갱신</span>-->
+            </div>
+            <div class="chart-host">
+                <div id="chart" class="d3chart-container"></div>
+            </div>
+            <div id="ops-info-box"></div>
+        </div>
+    </div>
+</div>
+
+<script type="module" src="index.js"></script>
+
+<script>
+    window.addEventListener('DOMContentLoaded', () => {
+        window.vlEditor = CodeMirror.fromTextArea(document.getElementById("vl-spec"), {
+            mode: { name: "javascript", json: true },
+            lineNumbers: true,
+            autoCloseBrackets: true,
+            matchBrackets: true,
+            indentUnit: 2,
+            lineWrapping: true
+        });
+        window.questionEditor = CodeMirror.fromTextArea(document.getElementById("question"), {
+            mode: { name: "javascript", json: false },
+            lineNumbers: true,
+            autoCloseBrackets: true,
+            matchBrackets: true,
+            indentUnit: 2,
+            lineWrapping: true
+        });
+        window.opsEditor = CodeMirror.fromTextArea(document.getElementById("ops-spec"), {
+            mode: { name: "javascript", json: true },
+            lineNumbers: true,
+            autoCloseBrackets: true,
+            matchBrackets: true,
+            indentUnit: 2,
+            lineWrapping: true
+        });
+    });
+</script>
+</body>
+
+</html>

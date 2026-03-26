@@ -1,0 +1,358 @@
+/* style.css */
+
+html, body {
+    margin: 0;
+    height: 100%;
+}
+
+#container {
+    display: grid;
+    grid-template-columns: 30% 5% 65%;
+    height: 100%;
+}
+
+#left-panel, #right-panel, #container {
+    position: relative;
+}
+
+#left-panel {
+    display: grid;
+    grid-auto-rows: minmax(min-content, max-content);
+    row-gap: 8px;
+    padding: 10px;
+    box-sizing: border-box;
+    overflow-y: auto;
+    overflow-x: hidden;
+    align-content: start;
+    min-height: 0;
+    min-width: 0;
+}
+
+#left-panel .label {
+    font-weight: bold;
+}
+
+#left-panel textarea {
+    width: 100%;
+    box-sizing: border-box;
+    height: auto;
+    min-height: 120px;
+    resize: vertical;
+    overflow-x: hidden;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+    overflow-wrap: break-word;
+}
+
+#explanation {
+    min-height: 100px;
+}
+
+.status-label {
+    font-size: 12px;
+    margin-left: 8px;
+    color: #555;
+}
+
+.status-label.error {
+    color: #c0392b;
+}
+
+/* Keep editors confined so they don't overlay buttons */
+.CodeMirror {
+    position: relative;
+    height: 260px !important;
+    overflow: hidden;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+}
+
+.CodeMirror-scroll {
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    min-width: 0;
+}
+
+.CodeMirror pre {
+    white-space: pre-wrap;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+}
+
+.CodeMirror-wrap pre.CodeMirror-line,
+.CodeMirror-wrap pre.CodeMirror-line-like {
+    white-space: pre-wrap;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+}
+
+.CodeMirror-lines,
+.CodeMirror-sizer {
+    min-width: 0 !important;
+}
+
+#right-panel {
+    display: grid;
+    grid-template-rows: 1fr auto;
+    row-gap: 0;
+    /* 가운데 정렬을 없애고, 가로 폭을 꽉 채우게 */
+    justify-items: stretch;
+    align-items: start;
+    padding: 10px;
+    box-sizing: border-box;
+    max-height: 100vh;
+    overflow-y: auto;
+    scroll-snap-type: y proximity;
+    overscroll-behavior: contain;
+}
+
+#chart {
+    width: 100%;
+    /* 높이 조정은 scrolly 레이아웃 안에서 graphic wrapper가 제어 */
+}
+
+#chart svg {
+    display: block;
+    width: 100% !important;
+    /* 높이를 자동에만 맡기지 말고 최소 높이를 보장 */
+    min-height: 420px;
+    height: auto !important;
+    max-height: 70vh;   /* 필요 시 튜닝 */
+    margin: 0;
+    padding: 0;
+    transform: none;
+}
+
+/* Scrollytelling layout 추가 */
+#chart.scrolly {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+}
+
+#chart .scrolly-graphic {
+    position: sticky;
+    top: 12px;
+    z-index: 5;
+    background: transparent;
+    /* ✅ 얇은 테두리 제거 */
+    border: none;
+    border-radius: 0;
+    /* 차트가 좁아지지 않도록 패딩도 제거 */
+    padding: 0;
+    /* 폭은 부모 가로 100% */
+    width: 100%;
+    box-sizing: border-box;
+}
+
+#chart .chart-canvas {
+    display: block;
+    width: 100%;
+    line-height: 0;
+}
+
+#chart .scrolly-steps {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 20px;
+    padding-bottom: 40vh; /* 마지막 스텝 여유 */
+}
+
+#chart .step {
+    scroll-snap-align: start;
+    min-height: 65vh;
+    border-top: 1px solid #e5e5e5;
+    padding: 12px 4px;
+}
+
+#chart .step.is-active {
+    outline: 1px dashed #bbb;
+}
+
+/* 기타 스타일 정돈 */
+.row-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 4px;
+    position: relative;
+    z-index: 10;
+}
+
+#ops-info-box {
+    margin-top: 4px;
+    font-family: sans-serif;
+}
+
+.temp-chart-table {
+    margin-top: 0;
+}
+
+[data-host-for] {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    padding: 0;
+    margin: 0;
+}
+
+.chart-canvas {
+    display: block;
+    flex: 0 0 auto;
+    align-self: stretch;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    line-height: 0;
+}
+
+.chart-canvas svg {
+    display: block;
+    margin-bottom: 0;
+}
+
+.temp-chart-table {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 0;
+    align-items: stretch;
+    box-sizing: border-box;
+    flex: 0 0 auto;
+    margin-top: 0;
+}
+
+.temp-chart-cell {
+    height: 100%;
+}
+
+.temp-chart-cell svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+    pointer-events: none;
+}
+
+/* 모든 테두리/아웃라인/섀도 제거 (차트 컨테이너와 자식 전체) */
+#chart, #chart * {
+    border: none !important;
+    outline: none !important;
+    box-shadow: none !important;
+}
+
+/* Vega/Vega-Lite가 그리는 프레임(테두리) 제거 */
+#chart .role-frame,
+#chart .role-frame > rect,
+#chart .mark-group.role-frame > rect,
+#chart .mark-group.role-frame > path {
+    stroke: none !important;
+    fill: transparent !important;
+}
+
+/* 포커스 링 방지 (마우스 클릭 후 생기는 1px 윤곽선) */
+#chart svg:focus,
+#chart .chart-canvas:focus,
+#chart .vega-embed:focus {
+    outline: none !important;
+}
+
+/* iOS 등 터치 하이라이트 제거 */
+#chart, #chart * {
+    -webkit-tap-highlight-color: transparent;
+}
+
+/* 차트 아래 텍스트 */
+.ops-explain-block {
+    text-align: left;
+    line-height: 1.35;
+    font-size: 20px;
+    max-width: 80%;
+    word-break: break-word;
+}
+/* 차트 아래 UI 스택: 차트 다음 형제 */
+.chart-ui-stack {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    margin-top: 6px;
+}
+
+.chart-ui-stack:empty {
+    display: none;
+    margin: 0;
+}
+
+/* 텍스트 */
+.chart-ui-stack .ops-explain-block {
+    line-height: 1.35;
+    font-size: 15px;
+    max-width: 80%;
+    word-break: break-word;
+    align-self: flex-start;
+}
+
+.chart-ui-stack .ops-explain-block:empty {
+    display: none;
+}
+.chart-ui-stack > .ops-explain-block,
+.chart-ui-stack > .ops-explain-block[style],
+.chart-ui-stack > .ops-explain-block > div,
+.chart-ui-stack > .ops-explain-block [style*="text-align"],
+.chart-ui-stack > .ops-explain-block *[style*="text-align"] {
+    text-align: left !important;
+}
+
+.chart-ui-stack .ops-explain-block .ops-token {
+    text-align: left;
+}
+
+/* 버튼 박스 */
+.chart-ui-stack .nav-overlay {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 6px;
+    background: rgba(255,255,255,0.95);
+    border: 1px solid #d7dce2;
+    border-radius: 6px;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.06);
+    align-self: center;
+    justify-content: center !important;
+    margin-left: auto !important;
+    margin-right: auto !important;
+    width: max-content;
+    min-width: 0;
+    align-self: center !important;
+}
+.chart-ui-stack .nav-overlay .nav-btn { display:flex; appearance: none; border: 0; padding: 6px 10px; border-radius: 4px; background: #f1f5f9; cursor: pointer; }
+.chart-ui-stack .nav-overlay .nav-btn:disabled { opacity: .5; cursor: not-allowed; }
+.chart-ui-stack .nav-overlay .nav-step-text { font-weight: 700; min-width: 48px; text-align: center; }
+
+/* ===== Fix: wrap long text in the Question editor & prevent left-panel overflow ===== */
+/* Allow grid children to actually shrink within the left panel */
+#left-panel > * { min-width: 0; }
+
+/* Keep CodeMirror boxes from expanding the grid column horizontally */
+#left-panel .CodeMirror { width: 100%; min-width: 0; }
+#left-panel .CodeMirror-scroll { overflow-x: hidden !important; }
+
+/* Force wrapping even for very long tokens without spaces (e.g., long IDs) */
+#left-panel .CodeMirror pre,
+#left-panel .CodeMirror pre * {
+  white-space: pre-wrap !important;
+  word-break: break-word !important;   /* break long words at reasonable points */
+  overflow-wrap: anywhere !important;   /* and if needed, break anywhere */
+}
+
+/* Fallback: if CodeMirror fails to mount, make sure the native textarea also wraps hard tokens */
+#left-panel textarea#question {
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
