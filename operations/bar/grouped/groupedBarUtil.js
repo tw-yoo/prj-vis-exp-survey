@@ -286,8 +286,30 @@ export async function renderGroupedBarChart(chartId, spec) {
         .attr("class", "plot-area")
         .attr("transform", `translate(${margin.left},${margin.top})`);
 
-    const facets = Array.from(new Set(data.map(d => d[facetField])));
-    const xDomain = Array.from(new Set(data.map(d => d[xField])));
+    const explicitDomain = (channel) => {
+        if (Array.isArray(channel?.scale?.domain)) return channel.scale.domain.slice();
+        if (Array.isArray(channel?.sort)) return channel.sort.slice();
+        return null;
+    };
+    const mergeDomainWithObserved = (domain, observed) => {
+        const out = [];
+        const seen = new Set();
+        (domain || []).forEach(value => {
+            if (value == null || seen.has(String(value))) return;
+            seen.add(String(value));
+            out.push(value);
+        });
+        observed.forEach(value => {
+            if (value == null || seen.has(String(value))) return;
+            seen.add(String(value));
+            out.push(value);
+        });
+        return out;
+    };
+    const observedFacets = Array.from(new Set(data.map(d => d[facetField])));
+    const observedXDomain = Array.from(new Set(data.map(d => d[xField])));
+    const facets = mergeDomainWithObserved(explicitDomain(column), observedFacets);
+    const xDomain = mergeDomainWithObserved(explicitDomain(x), observedXDomain);
 
     const x0 = d3.scaleBand().domain(facets).range([0, width]).paddingInner(0.2);
     const x1 = d3.scaleBand().domain(xDomain).range([0, x0.bandwidth()]).padding(0.05);
@@ -297,7 +319,8 @@ export async function renderGroupedBarChart(chartId, spec) {
 
     const defaultPalette = groupedBarColors;
     const palette = (spec.encoding?.color?.scale?.range) ?? defaultPalette;
-    const colorScale = d3.scaleOrdinal(palette).domain(xDomain);
+    const colorDomain = mergeDomainWithObserved(explicitDomain(color), Array.from(new Set(data.map(d => d[colorField]))));
+    const colorScale = d3.scaleOrdinal(palette).domain(colorDomain);
 
     facets.forEach(facetValue => {
         const facetGroup = g.append("g")
@@ -339,7 +362,7 @@ export async function renderGroupedBarChart(chartId, spec) {
         .attr("class", "legend")
         .attr("transform", `translate(${width + margin.left + 20},${margin.top})`);
 
-    xDomain.forEach((value, i) => {
+    colorDomain.forEach((value, i) => {
         const legendRow = legend.append("g").attr("transform", `translate(0, ${i * 20})`);
         legendRow.append("rect")
             .attr("width", 15).attr("height", 15)

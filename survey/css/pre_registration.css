@@ -295,3 +295,830 @@
         font-size: 12px;
     }
 }
+
+/* ============================================================
+   Registration polish — modern design + full mobile support.
+
+   Everything below is scoped to `.reg-app` (the <body> class on
+   the registration pages). This file is only loaded by the
+   pre-/main-registration flows, so these rules never reach the
+   data-collection survey, consent, or tutorial pages.
+   ============================================================ */
+
+.reg-app {
+    /* design tokens */
+    --reg-primary: #2563eb;
+    --reg-primary-strong: #1d4ed8;
+    --reg-primary-soft: #eff6ff;
+    --reg-ring: rgba(37, 99, 235, 0.35);
+    --reg-card: #ffffff;
+    --reg-border: #e5e7eb;
+    --reg-text: #0f172a;
+    --reg-muted: #64748b;
+    --reg-radius: 14px;
+    --reg-radius-sm: 10px;
+    --reg-shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 10px 28px -18px rgba(15, 23, 42, 0.28);
+
+    /* Force a light scheme so OS dark mode can't paint the canvas
+       (and the dark-on-dark text) black. The whole design is light. */
+    color-scheme: light;
+    background: #eef2f7;
+    color: var(--reg-text);
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+}
+
+/* Let the page grow with its content and at least fill the
+   (dynamic) mobile viewport, instead of a hard 100vh + overflow. */
+.reg-app .container {
+    height: auto;
+    min-height: 100dvh;
+    background:
+        radial-gradient(1100px 480px at 50% -8%, #e7f0fd 0%, rgba(231, 240, 253, 0) 62%),
+        linear-gradient(180deg, #f7f9fc 0%, #eef2f7 100%);
+}
+
+.reg-app .main-scroll {
+    overflow: visible;
+    scrollbar-gutter: auto;
+}
+
+/* ---------- Cards / hero / status ---------- */
+.reg-app .pr-shell {
+    gap: 16px;
+}
+
+.reg-app .pr-card {
+    border-radius: var(--reg-radius);
+    border-color: var(--reg-border);
+    box-shadow: var(--reg-shadow);
+}
+
+.reg-app .pr-hero {
+    border-radius: var(--reg-radius);
+    border-color: #dbe7fb;
+    background: linear-gradient(180deg, #ffffff 0%, #f3f8ff 100%);
+    box-shadow: var(--reg-shadow);
+    padding: 20px 20px 22px;
+    gap: 10px;
+}
+
+.reg-app .pr-eyebrow {
+    color: var(--reg-primary);
+    font-weight: 700;
+}
+
+.reg-app .pr-hero h1 {
+    font-size: 26px;
+    line-height: 1.25;
+    letter-spacing: -0.01em;
+    color: #0f172a;
+}
+
+.reg-app .pr-lede {
+    color: #475569;
+}
+
+.reg-app .pr-card__header h2,
+.reg-app .pr-card__header h3 {
+    font-size: 17px;
+    line-height: 1.4;
+    letter-spacing: -0.01em;
+}
+
+.reg-app .pr-status {
+    border-radius: var(--reg-radius);
+    box-shadow: var(--reg-shadow);
+    padding: 16px 18px;
+}
+
+.reg-app .pr-status h1 {
+    font-size: 22px;
+    line-height: 1.25;
+}
+
+.reg-app .pr-status__icon {
+    width: 40px;
+    height: 40px;
+    font-size: 20px;
+}
+
+/* ---------- Eligibility & screening: option pills ---------- */
+.reg-app .likert-group {
+    border: 0;
+    margin: 0;
+    padding: 0;
+    min-width: 0;
+    min-inline-size: 0;
+    min-height: 0;
+}
+
+.reg-app .likert-group .question {
+    font-weight: 650;
+    font-size: 0.98rem;
+    line-height: 1.4;
+    color: var(--reg-text);
+    margin: 0 0 10px;
+    padding: 0;
+}
+
+.reg-app .options {
+    display: flex;
+    gap: 10px;
+    flex-wrap: nowrap;
+}
+
+/* each Yes/No / True/False option becomes a full, tappable pill */
+.reg-app .likert-option {
+    flex: 1 1 0;
+    flex-direction: row;
+    justify-content: center;
+    align-items: center;
+    gap: 8px;
+    min-height: 48px;
+    padding: 10px 12px;
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: #334155;
+    background: #ffffff;
+    border: 1.5px solid var(--reg-border);
+    border-radius: var(--reg-radius-sm);
+    transition: border-color .15s ease, background .15s ease, color .15s ease, box-shadow .15s ease;
+}
+
+.reg-app .likert-option:hover {
+    border-color: #cbd5e1;
+    background: #f8fafc;
+}
+
+.reg-app .likert-option:has(input:checked) {
+    border-color: var(--reg-primary);
+    background: var(--reg-primary-soft);
+    color: var(--reg-primary-strong);
+}
+
+.reg-app .likert-option:has(input:focus-visible) {
+    border-color: var(--reg-primary);
+    box-shadow: 0 0 0 3px var(--reg-ring);
+}
+
+.reg-app .custom-radio {
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    border-width: 2px;
+    border-color: #94a3b8;
+    flex: 0 0 auto;
+}
+
+.reg-app .likert-option:has(input:checked) .custom-radio {
+    border-color: var(--reg-primary);
+    background: var(--reg-primary);
+}
+
+.reg-app .option-text {
+    margin: 0;
+    line-height: 1.1;
+    white-space: nowrap;
+}
+
+/* screening grid: comfortable 2-up on wide, 1-up on phones */
+.reg-app .pre-reg-page .likert-container {
+    grid-template-columns: 1fr 1fr;
+    grid-auto-rows: auto;
+    column-gap: 16px;
+    row-gap: 18px;
+    align-items: start;
+}
+
+/* ---------- Text input (email) ---------- */
+.reg-app .text-input {
+    font-size: 16px; /* >=16px avoids iOS auto-zoom on focus */
+    padding: 12px 14px;
+    border: 1.5px solid var(--reg-border);
+    border-radius: var(--reg-radius-sm);
+    background: #ffffff;
+}
+
+.reg-app .text-input::placeholder {
+    color: #94a3b8;
+}
+
+.reg-app .text-input:focus {
+    border-color: var(--reg-primary);
+    box-shadow: 0 0 0 3px var(--reg-ring);
+}
+
+/* ---------- Buttons ---------- */
+.reg-app .button {
+    min-height: 46px;
+    padding: 0.72em 1.5em;
+    font-size: 1rem;
+    font-weight: 600;
+    border: 1.5px solid transparent;
+    border-radius: var(--reg-radius-sm);
+    background: var(--reg-primary);
+    color: #ffffff;
+    box-shadow: 0 1px 2px rgba(37, 99, 235, 0.25), 0 6px 16px -8px rgba(37, 99, 235, 0.55);
+    transition: transform .12s ease, box-shadow .15s ease, background .15s ease;
+    justify-content: center;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.reg-app .button:hover:not(:disabled) {
+    background: var(--reg-primary-strong);
+    transform: translateY(-1px);
+    box-shadow: 0 3px 8px rgba(37, 99, 235, 0.3), 0 14px 24px -12px rgba(37, 99, 235, 0.6);
+    filter: none;
+}
+
+.reg-app .button:active:not(:disabled) {
+    transform: translateY(0);
+    box-shadow: 0 1px 2px rgba(37, 99, 235, 0.3);
+}
+
+.reg-app .button:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px var(--reg-ring);
+}
+
+.reg-app .button:disabled {
+    background: #cbd5e1;
+    color: #f8fafc;
+    box-shadow: none;
+    opacity: 1;
+    cursor: not-allowed;
+}
+
+/* Previous = quiet secondary button */
+.reg-app .button.prev-btn,
+.reg-app .button.secondary {
+    background: #ffffff;
+    color: #334155;
+    border-color: var(--reg-border);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+
+.reg-app .button.prev-btn:hover:not(:disabled),
+.reg-app .button.secondary:hover:not(:disabled) {
+    background: #f1f5f9;
+    border-color: #cbd5e1;
+    transform: translateY(-1px);
+}
+
+.reg-app .button.prev-btn:disabled {
+    background: #ffffff;
+    color: #cbd5e1;
+    border-color: #eef2f7;
+}
+
+/* ---------- Nav bar + progress ---------- */
+.reg-app .survey-nav {
+    margin: 20px 0 6px;
+}
+
+.reg-app .survey-nav__inner,
+.reg-app .survey-nav--centered .survey-nav__inner {
+    width: 100%;
+    max-width: 560px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    flex-wrap: wrap;
+}
+
+.reg-app .progress-container {
+    flex: 1 1 220px;
+    min-width: 180px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    align-items: stretch;
+}
+
+.reg-app .progress-container br {
+    display: none;
+}
+
+.reg-app .progress-container > span {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--reg-muted);
+    letter-spacing: 0.02em;
+}
+
+.reg-app .next-btn {
+    flex: 0 0 auto;
+    min-width: 132px;
+}
+
+.reg-app .prev-btn {
+    flex: 0 0 auto;
+    min-width: 112px;
+}
+
+.reg-app .progress-bar {
+    -webkit-appearance: none;
+    appearance: none;
+    display: block;
+    width: 100%;
+    height: 8px;
+    border: 0;
+    border-radius: 999px;
+    background: #e2e8f0;
+    overflow: hidden;
+}
+
+.reg-app .progress-bar::-webkit-progress-bar {
+    background: #e2e8f0;
+    border-radius: 999px;
+}
+
+.reg-app .progress-bar::-webkit-progress-value {
+    background: linear-gradient(90deg, #60a5fa, #2563eb);
+    border-radius: 999px;
+    transition: width .35s ease;
+}
+
+.reg-app .progress-bar::-moz-progress-bar {
+    background: #2563eb;
+    border-radius: 999px;
+}
+
+/* On wide screens keep the stacked Yes/No rows a sensible width
+   (they are full-width tappable pills on phones). */
+@media (min-width: 721px) {
+    .reg-app .pr-stack > .likert-group .options {
+        max-width: 460px;
+    }
+}
+
+/* ---------- Tablet ---------- */
+@media (max-width: 720px) {
+    .reg-app .pre-reg-page .likert-container {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* ---------- Phone ---------- */
+@media (max-width: 640px) {
+    .reg-app .container {
+        grid-template-columns: 8px 1fr 8px;
+    }
+    .reg-app .main-scroll {
+        padding: 6px 6px 28px;
+    }
+    .reg-app .pre-reg-page {
+        padding: 8px 4px 28px;
+    }
+    .reg-app .pr-hero {
+        padding: 16px 16px 18px;
+    }
+    .reg-app .pr-hero h1 {
+        font-size: 22px;
+    }
+    .reg-app .pr-card__header {
+        padding: 14px 14px 2px;
+    }
+    .reg-app .pr-card__body {
+        padding: 12px 14px 16px;
+    }
+    .reg-app .pr-status {
+        padding: 14px 14px;
+    }
+    .reg-app .pr-status h1 {
+        font-size: 20px;
+    }
+    .reg-app .survey-nav__inner {
+        gap: 12px;
+    }
+}
+
+/* On narrow phones: progress bar on its own row above a wide action button */
+@media (max-width: 520px) {
+    .reg-app .progress-container {
+        flex: 1 1 100%;
+        order: -1;
+    }
+    .reg-app .prev-btn {
+        flex: 1 1 40%;
+    }
+    .reg-app .next-btn {
+        flex: 1 1 40%;
+    }
+}
+
+/* ============================================================
+   Availability scheduler (date strip + 30-min time chips)
+   Scoped to .reg-app; reuses the registration design tokens.
+   ============================================================ */
+
+/* Let the flex/grid ancestor chain shrink so the horizontal date strip scrolls
+   internally instead of forcing the whole page wider (mobile shrink-to-fit). */
+.reg-app .main,
+.reg-app .main-scroll,
+.reg-app .pre-reg-page,
+.reg-app .pr-shell,
+.reg-app .pr-card,
+.reg-app .pr-card__body,
+.reg-app .av-day-panel,
+.reg-app .av-slot-grid {
+    min-width: 0;
+}
+
+.reg-app .availability-group {
+    display: block;
+    min-width: 0;
+}
+
+.reg-app .availability-group .question {
+    font-weight: 650;
+    font-size: 0.98rem;
+    line-height: 1.4;
+    color: var(--reg-text);
+    margin: 0 0 4px;
+}
+
+.reg-app .av-hint {
+    margin: 0 0 12px;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--reg-muted);
+}
+
+/* ---- session-duration callout ---- */
+.reg-app .av-duration {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin: 0 0 10px;
+    padding: 10px 12px;
+    border: 1px solid #bfdbfe;
+    border-radius: var(--reg-radius-sm);
+    background: var(--reg-primary-soft);
+    color: #1e3a8a;
+    font-size: 13px;
+    line-height: 1.45;
+}
+
+.reg-app .av-duration strong {
+    color: var(--reg-primary-strong);
+    font-weight: 700;
+}
+
+.reg-app .av-duration-badge {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 5px 9px;
+    border-radius: 999px;
+    background: var(--reg-primary);
+    color: #ffffff;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+}
+
+/* ---- date strip ---- */
+.reg-app .av-strip {
+    display: flex;
+    gap: 8px;
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 4px 2px 10px;
+    margin: 0;
+    scroll-snap-type: x proximity;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+    scrollbar-color: #cbd5e1 transparent;
+}
+
+.reg-app .av-strip::-webkit-scrollbar {
+    height: 7px;
+}
+
+.reg-app .av-strip::-webkit-scrollbar-thumb {
+    background: #cbd5e1;
+    border-radius: 999px;
+}
+
+.reg-app .av-date-pill {
+    flex: 0 0 auto;
+    scroll-snap-align: start;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    position: relative;
+    min-width: 58px;
+    min-height: 66px;
+    padding: 8px 6px;
+    border: 1.5px solid var(--reg-border);
+    border-radius: var(--reg-radius-sm);
+    background: #ffffff;
+    cursor: pointer;
+    color: var(--reg-text);
+    transition: border-color .15s ease, background .15s ease, box-shadow .15s ease;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.reg-app .av-date-pill:hover {
+    border-color: #cbd5e1;
+    background: #f8fafc;
+}
+
+.reg-app .av-date-dow {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--reg-muted);
+}
+
+.reg-app .av-date-num {
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 1.1;
+    color: var(--reg-text);
+}
+
+.reg-app .av-date-mon {
+    font-size: 10px;
+    color: var(--reg-muted);
+}
+
+.reg-app .av-date-badge {
+    position: absolute;
+    top: -7px;
+    right: -7px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 4px;
+    box-sizing: border-box;
+    border-radius: 999px;
+    background: var(--reg-primary);
+    color: #ffffff;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 18px;
+    text-align: center;
+    box-shadow: 0 0 0 2px #ffffff;
+}
+
+.reg-app .av-date-badge:empty {
+    display: none;
+}
+
+.reg-app .av-date-pill.has-selection {
+    border-color: #bfdbfe;
+}
+
+.reg-app .av-date-pill.is-active {
+    border-color: var(--reg-primary);
+    background: var(--reg-primary-soft);
+    box-shadow: inset 0 0 0 1px var(--reg-primary);
+}
+
+.reg-app .av-date-pill.is-active .av-date-num {
+    color: var(--reg-primary-strong);
+}
+
+.reg-app .av-date-pill:focus-visible {
+    outline: none;
+    border-color: var(--reg-primary);
+    box-shadow: 0 0 0 3px var(--reg-ring);
+}
+
+/* ---- day panel ---- */
+.reg-app .av-day-panel {
+    margin-top: 14px;
+}
+
+.reg-app .av-day-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 10px;
+}
+
+.reg-app .av-day-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--reg-text);
+}
+
+.reg-app .av-day-actions {
+    display: flex;
+    gap: 8px;
+}
+
+.reg-app .av-day-all,
+.reg-app .av-day-clear {
+    appearance: none;
+    min-height: 34px;
+    padding: 6px 12px;
+    border: 1px solid var(--reg-border);
+    border-radius: 8px;
+    background: #ffffff;
+    font-size: 13px;
+    font-weight: 600;
+    color: #334155;
+    cursor: pointer;
+    transition: background .15s ease, border-color .15s ease, opacity .15s ease;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.reg-app .av-day-all {
+    color: var(--reg-primary-strong);
+    border-color: #bfdbfe;
+    background: var(--reg-primary-soft);
+}
+
+.reg-app .av-day-all:hover:not(:disabled),
+.reg-app .av-day-clear:hover:not(:disabled) {
+    border-color: #cbd5e1;
+    background: #f1f5f9;
+}
+
+.reg-app .av-day-all:disabled,
+.reg-app .av-day-clear:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.reg-app .av-day-all:focus-visible,
+.reg-app .av-day-clear:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px var(--reg-ring);
+}
+
+/* ---- time-slot chips ---- */
+.reg-app .av-slot-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+    gap: 8px;
+}
+
+.reg-app .av-slot {
+    appearance: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    min-height: 52px;
+    padding: 7px 8px;
+    border: 1.5px solid var(--reg-border);
+    border-radius: var(--reg-radius-sm);
+    background: #ffffff;
+    color: #334155;
+    cursor: pointer;
+    line-height: 1.15;
+    transition: border-color .15s ease, background .15s ease, color .15s ease, box-shadow .15s ease;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.reg-app .av-slot-start {
+    font-size: 0.9rem;
+    font-weight: 700;
+}
+
+.reg-app .av-slot-end {
+    font-size: 0.7rem;
+    font-weight: 600;
+    color: var(--reg-muted);
+}
+
+.reg-app .av-slot.is-selected .av-slot-end {
+    color: var(--reg-primary-strong);
+}
+
+.reg-app .av-slot.is-disabled .av-slot-end {
+    color: #aeb8c4;
+}
+
+.reg-app .av-slot:hover:not(.is-disabled) {
+    border-color: #cbd5e1;
+    background: #f8fafc;
+}
+
+.reg-app .av-slot.is-selected {
+    border-color: var(--reg-primary);
+    background: var(--reg-primary-soft);
+    color: var(--reg-primary-strong);
+}
+
+.reg-app .av-slot.is-disabled {
+    background: #f1f5f9;
+    border-color: #eef2f7;
+    color: #94a3b8;
+    cursor: not-allowed;
+}
+
+.reg-app .av-slot:focus-visible {
+    outline: none;
+    border-color: var(--reg-primary);
+    box-shadow: 0 0 0 3px var(--reg-ring);
+}
+
+/* ---- selection summary ---- */
+.reg-app .av-summary {
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px dashed var(--reg-border);
+}
+
+.reg-app .av-summary-head {
+    margin: 0 0 6px;
+    font-size: 14px;
+    color: #334155;
+}
+
+.reg-app .av-summary-head strong {
+    color: var(--reg-primary-strong);
+}
+
+.reg-app .av-summary-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.reg-app .av-summary-list li {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 13px;
+    line-height: 1.4;
+}
+
+.reg-app .av-summary-date {
+    flex: 0 0 auto;
+    min-width: 62px;
+    font-weight: 700;
+    color: var(--reg-text);
+}
+
+.reg-app .av-summary-times {
+    color: var(--reg-muted);
+}
+
+/* ---- responsive ---- */
+@media (max-width: 640px) {
+    .reg-app .av-slot-grid {
+        grid-template-columns: repeat(auto-fill, minmax(86px, 1fr));
+        gap: 6px;
+    }
+    .reg-app .av-slot {
+        padding: 7px 6px;
+    }
+    .reg-app .av-slot-start {
+        font-size: 0.86rem;
+    }
+    .reg-app .av-slot-end {
+        font-size: 0.68rem;
+    }
+    .reg-app .av-date-pill {
+        min-width: 54px;
+        min-height: 62px;
+    }
+}
+
+@media (max-width: 360px) {
+    .reg-app .av-slot-grid {
+        grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
+    }
+    .reg-app .av-slot-start {
+        font-size: 0.82rem;
+    }
+    .reg-app .av-slot-end {
+        font-size: 0.64rem;
+    }
+}
+
+/* ---- contact line (first page + email panel) ---- */
+.reg-app .pr-contact {
+    margin-top: 2px;
+}
+
+.reg-app .pr-contact a {
+    color: var(--reg-primary-strong);
+    font-weight: 700;
+    text-decoration: none;
+    word-break: break-word;
+}
+
+.reg-app .pr-contact a:hover {
+    text-decoration: underline;
+}

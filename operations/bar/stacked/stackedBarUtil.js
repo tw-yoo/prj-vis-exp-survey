@@ -377,8 +377,21 @@ if (colorScaleSpec?.domain && colorScaleSpec?.range) {
 }
 
     // 7) --- 수정된 부분: 데이터 원본 순서를 유지하며 카테고리(groups) 생성 ---
+    const categoryChannel = isXQuant ? spec.encoding.y : spec.encoding.x;
+    const explicitCategoryDomain = Array.isArray(categoryChannel?.scale?.domain)
+        ? categoryChannel.scale.domain.slice()
+        : null;
     const groups = [];
     const seenGroups = new Set();
+    const categorySource = explicitCategoryDomain || data.map(d => d.__cat);
+    categorySource.forEach(value => {
+        const key = value;
+        if (key == null) return;
+        if (!seenGroups.has(key)) {
+            seenGroups.add(key);
+            groups.push(key);
+        }
+    });
     data.forEach(d => {
         if (!seenGroups.has(d.__cat)) {
             seenGroups.add(d.__cat);
@@ -386,11 +399,13 @@ if (colorScaleSpec?.domain && colorScaleSpec?.range) {
         }
     });
 
+    const subgroupsForStack = subgroups.slice().reverse();
+
     // 8) Build stacked input rows
     const dataForStack = groups.map(group => {
         const values = data.filter(row => row.__cat === group);
         const obj = { [categoryField]: group };
-        subgroups.forEach(sg => {
+        subgroupsForStack.forEach(sg => {
             let v = 0;
             if (aggregate === "count" || !valueField) {
                 v = values.filter(vv => vv[colorField] === sg).length;
@@ -405,7 +420,7 @@ if (colorScaleSpec?.domain && colorScaleSpec?.range) {
         return obj;
     });
 
-    const stackedData = d3.stack().keys(subgroups)(dataForStack);
+    const stackedData = d3.stack().keys(subgroupsForStack)(dataForStack);
 
     // Cache for ops
     chartDataStore[chartId] = {data: data};
@@ -438,7 +453,7 @@ if (colorScaleSpec?.domain && colorScaleSpec?.range) {
     if (orientation === "vertical") {
         const xScale = d3.scaleBand().domain(groups).range([0, plotW]).padding(0.1);
         let maxVal = d3.max(stackedData, layer => d3.max(layer, d => d[1]));
-        if (!Number.isFinite(maxVal)) maxVal = d3.max(dataForStack, row => d3.sum(subgroups, k => +row[k] || 0)) || 0;
+        if (!Number.isFinite(maxVal)) maxVal = d3.max(dataForStack, row => d3.sum(subgroupsForStack, k => +row[k] || 0)) || 0;
         const yScale = d3.scaleLinear().domain([0, maxVal]).nice().range([plotH, 0]);
         storeAxisDomain(svg.node(), 'y', yScale.domain());
 
@@ -481,7 +496,7 @@ if (colorScaleSpec?.domain && colorScaleSpec?.range) {
     } else { // Horizontal
         const yScale = d3.scaleBand().domain(groups).range([0, plotH]).padding(0.1);
         let maxVal = d3.max(stackedData, layer => d3.max(layer, d => d[1]));
-        if (!Number.isFinite(maxVal)) maxVal = d3.max(dataForStack, row => d3.sum(subgroups, k => +row[k] || 0)) || 0;
+        if (!Number.isFinite(maxVal)) maxVal = d3.max(dataForStack, row => d3.sum(subgroupsForStack, k => +row[k] || 0)) || 0;
         const xScale = d3.scaleLinear().domain([0, maxVal]).nice().range([0, plotW]);
         storeAxisDomain(svg.node(), 'x', xScale.domain());
 

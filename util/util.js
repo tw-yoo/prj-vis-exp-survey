@@ -660,13 +660,680 @@ function collectLineEncodings(spec = {}) {
   return encodings;
 }
 
+function isPlainObject(value) {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+function cloneJson(value) {
+  if (typeof structuredClone === "function") {
+    try {
+      return structuredClone(value);
+    } catch (_) {
+      // Fall back to JSON cloning for plain Vega-Lite specs.
+    }
+  }
+  return JSON.parse(JSON.stringify(value));
+}
+
+function hasFacetSpec(spec = {}) {
+  const encoding = isPlainObject(spec.encoding) ? spec.encoding : {};
+  return !!(encoding.column || encoding.row || spec.facet || spec.repeat);
+}
+
+function normalizeSurveyChartConfig(spec, options = {}) {
+  const clone = cloneJson(spec);
+  const renderer = options.renderer || "d3";
+  const hasExplicitWidth = Object.prototype.hasOwnProperty.call(clone, "width");
+  const hasExplicitAutosize = Object.prototype.hasOwnProperty.call(clone, "autosize");
+  const isFacet = hasFacetSpec(clone);
+
+  clone.width = clone.width ?? 600;
+  clone.height = clone.height ?? 300;
+  clone.padding = clone.padding ?? { left: 60, right: 20, top: 40, bottom: 70 };
+
+  if (isFacet) {
+    if (renderer === "vega-lite") {
+      if (!hasExplicitWidth) {
+        clone.width = 140;
+      }
+      if (!hasExplicitAutosize && clone.autosize?.type === "none") {
+        delete clone.autosize;
+      }
+    } else {
+      clone.width = clone.width && clone.width < 200 ? clone.width : 140;
+      clone.autosize = { type: "none", contains: "padding" };
+    }
+  }
+
+  const config = clone.config || {};
+  clone.config = {
+    ...config,
+    axis: {
+      labelFontSize: 11,
+      titleFontSize: 13,
+      titlePadding: 10,
+      labelPadding: 5,
+      labelLimit: 0,
+      domainColor: "#000000",
+      tickColor: "#000000",
+      labelColor: "#000000",
+      titleColor: "#000000",
+      ...(config.axis || {})
+    },
+    axisX: {
+      domainColor: "#000000",
+      tickColor: "#000000",
+      labelColor: "#000000",
+      titleColor: "#000000",
+      ...(config.axisX || {})
+    },
+    axisY: {
+      domainColor: "#000000",
+      tickColor: "#000000",
+      labelColor: "#000000",
+      titleColor: "#000000",
+      ...(config.axisY || {})
+    },
+    legend: {
+      labelColor: "#000000",
+      titleColor: "#000000",
+      labelFontSize: 11,
+      titleFontSize: 12,
+      ...(config.legend || {})
+    },
+    view: {
+      stroke: "transparent",
+      ...(config.view || {})
+    },
+    range: {
+      category: [
+        "#60a5fa",
+        "#fb7185",
+        "#f59e0b",
+        "#10b981",
+        "#c084fc",
+        "#f472b6",
+        "#22d3ee",
+        "#a3e635",
+        "#f97316"
+      ],
+      ...(config.range || {})
+    }
+  };
+
+  return clone;
+}
+
+function applyAxisLabelOverrides(spec) {
+  const axisLabels = spec?.meta?.axisLabels;
+  if (!isPlainObject(axisLabels)) return spec;
+
+  const applyToEncoding = (encoding) => {
+    if (!isPlainObject(encoding)) return;
+    [["x", axisLabels.x], ["y", axisLabels.y]].forEach(([channelName, labelValue]) => {
+      if (!Object.prototype.hasOwnProperty.call(axisLabels, channelName)) return;
+      const channel = encoding[channelName];
+      if (!isPlainObject(channel)) return;
+      channel.axis = {
+        ...(isPlainObject(channel.axis) ? channel.axis : {}),
+        title: labelValue == null ? null : String(labelValue)
+      };
+    });
+  };
+
+  applyToEncoding(spec.encoding);
+  if (Array.isArray(spec.layer)) {
+    spec.layer.forEach((layer) => applyToEncoding(layer?.encoding));
+  }
+  if (isPlainObject(spec.spec)) {
+    applyToEncoding(spec.spec.encoding);
+  }
+  return spec;
+}
+
+function toComparableNumber(value) {
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+function evalDatumExpression(datum, expr) {
+  const js = String(expr).replace(/\bdatum\./g, "d.");
+  // Specs are local research assets; this mirrors the NV renderer's trusted-spec behavior.
+  // eslint-disable-next-line no-new-func
+  const fn = new Function("d", `return (${js});`);
+  return fn(datum);
+}
+
+function evalFilterObject(datum, filter) {
+  const raw = datum?.[filter.field];
+  if (Object.prototype.hasOwnProperty.call(filter, "equal")) return raw === filter.equal;
+  if (Array.isArray(filter.oneOf)) return filter.oneOf.some((value) => value === raw);
+  if (Array.isArray(filter.range)) {
+    const num = toComparableNumber(raw);
+    const min = toComparableNumber(filter.range[0]);
+    const max = toComparableNumber(filter.range[1]);
+    return num != null && min != null && max != null ? num >= min && num <= max : false;
+  }
+  const numeric = toComparableNumber(raw);
+  if (Object.prototype.hasOwnProperty.call(filter, "lt")) {
+    const threshold = toComparableNumber(filter.lt);
+    return numeric != null && threshold != null ? numeric < threshold : false;
+  }
+  if (Object.prototype.hasOwnProperty.call(filter, "lte")) {
+    const threshold = toComparableNumber(filter.lte);
+    return numeric != null && threshold != null ? numeric <= threshold : false;
+  }
+  if (Object.prototype.hasOwnProperty.call(filter, "gt")) {
+    const threshold = toComparableNumber(filter.gt);
+    return numeric != null && threshold != null ? numeric > threshold : false;
+  }
+  if (Object.prototype.hasOwnProperty.call(filter, "gte")) {
+    const threshold = toComparableNumber(filter.gte);
+    return numeric != null && threshold != null ? numeric >= threshold : false;
+  }
+  return true;
+}
+
+function evalFilterExpr(datum, filter) {
+  if (typeof filter === "string") {
+    try {
+      return !!evalDatumExpression(datum, filter);
+    } catch (_) {
+      return true;
+    }
+  }
+  if (!isPlainObject(filter)) return true;
+  if (Array.isArray(filter.and)) return filter.and.every((entry) => evalFilterExpr(datum, entry));
+  if (Array.isArray(filter.or)) return filter.or.some((entry) => evalFilterExpr(datum, entry));
+  if (Object.prototype.hasOwnProperty.call(filter, "not")) return !evalFilterExpr(datum, filter.not);
+  if (typeof filter.field === "string") return evalFilterObject(datum, filter);
+  return true;
+}
+
+function applySupportedTransforms(rows, transforms) {
+  if (!Array.isArray(rows) || !Array.isArray(transforms)) return rows;
+  let next = rows;
+  transforms.forEach((transform) => {
+    if (!isPlainObject(transform)) return;
+    if (Object.prototype.hasOwnProperty.call(transform, "filter")) {
+      next = next.filter((row) => evalFilterExpr(row, transform.filter));
+      return;
+    }
+    if (typeof transform.calculate === "string" && typeof transform.as === "string" && transform.as.trim()) {
+      const asKey = transform.as;
+      next = next.map((row) => {
+        try {
+          return { ...row, [asKey]: evalDatumExpression(row, transform.calculate) };
+        } catch (_) {
+          return row;
+        }
+      });
+    }
+  });
+  return next;
+}
+
+function uniqueDomain(values) {
+  const out = [];
+  const seen = new Set();
+  values.forEach((value) => {
+    if (value == null) return;
+    const key = String(value);
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    out.push(value);
+  });
+  return out;
+}
+
+function compareDomainValue(a, b) {
+  const numA = Number(a);
+  const numB = Number(b);
+  if (Number.isFinite(numA) && Number.isFinite(numB)) return numA - numB;
+  return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: "base" });
+}
+
+function aggregateForSurveySort(rows, sortField, op = "sum") {
+  const normalizedOp = typeof op === "string" ? op.toLowerCase() : "sum";
+  if (normalizedOp === "count" || normalizedOp === "valid" || !sortField) return rows.length;
+  const numericValues = rows.map((row) => Number(row?.[sortField])).filter(Number.isFinite);
+  if (numericValues.length === 0) return 0;
+  switch (normalizedOp) {
+    case "mean":
+    case "average":
+    case "avg":
+      return numericValues.reduce((sum, value) => sum + value, 0) / numericValues.length;
+    case "median": {
+      const sorted = numericValues.slice().sort((a, b) => a - b);
+      const mid = Math.floor(sorted.length / 2);
+      return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+    }
+    case "min":
+      return Math.min(...numericValues);
+    case "max":
+      return Math.max(...numericValues);
+    case "sum":
+    default:
+      return numericValues.reduce((sum, value) => sum + value, 0);
+  }
+}
+
+function resolveSurveyDomain(rows, field, sortSpec, sortField) {
+  const fallbackDomain = uniqueDomain(rows.map((row) => row?.[field]));
+  if (!sortSpec) return fallbackDomain;
+  if (Array.isArray(sortSpec)) return sortSpec.map((entry) => String(entry));
+  if (typeof sortSpec === "string") {
+    const sorted = fallbackDomain.slice();
+    if (sortSpec === "ascending") return sorted.sort(compareDomainValue);
+    if (sortSpec === "descending") return sorted.sort((a, b) => compareDomainValue(b, a));
+    return sorted;
+  }
+  if (isPlainObject(sortSpec)) {
+    const grouped = new Map();
+    rows.forEach((row) => {
+      const raw = row?.[field];
+      if (raw == null) return;
+      const key = String(raw);
+      if (!grouped.has(key)) grouped.set(key, { display: raw, rows: [] });
+      grouped.get(key).rows.push(row);
+    });
+    const direction = String(sortSpec.order ?? "ascending").toLowerCase() === "descending" ? -1 : 1;
+    const resolvedSortField = typeof sortSpec.field === "string" ? sortSpec.field : sortField;
+    return Array.from(grouped.values())
+      .map((entry) => ({
+        display: entry.display,
+        value: aggregateForSurveySort(entry.rows, resolvedSortField, sortSpec.op)
+      }))
+      .sort((a, b) => {
+        const diff = a.value - b.value;
+        if (Number.isFinite(diff) && diff !== 0) return diff * direction;
+        return compareDomainValue(a.display, b.display);
+      })
+      .map((entry) => entry.display);
+  }
+  return fallbackDomain;
+}
+
+function extractSurveyField(channel) {
+  return isPlainObject(channel) && typeof channel.field === "string" && channel.field.trim()
+    ? channel.field.trim()
+    : null;
+}
+
+function resolveScaleDomainArray(scale) {
+  if (!isPlainObject(scale) || !Array.isArray(scale.domain)) return null;
+  return scale.domain.filter((entry) => entry != null);
+}
+
+function setScaleDomain(channel, domain) {
+  if (!isPlainObject(channel) || !Array.isArray(domain) || domain.length === 0) return;
+  channel.scale = {
+    ...(isPlainObject(channel.scale) ? channel.scale : {}),
+    domain
+  };
+}
+
+function resolveDiscreteDomainFromExplicitScaleOrRows(rows, field, scale) {
+  const explicitDomain = resolveScaleDomainArray(scale);
+  if (explicitDomain && explicitDomain.length > 0) return explicitDomain;
+  if (!field) return [];
+  return uniqueDomain(rows.map((row) => row?.[field]));
+}
+
+function applyColorDomainForSurvey(colorChannel, domain, palette) {
+  if (!isPlainObject(colorChannel) || !Array.isArray(domain) || domain.length === 0) return;
+  const existingScale = isPlainObject(colorChannel.scale) ? colorChannel.scale : {};
+  const range = Array.isArray(existingScale.range) && existingScale.range.length > 0
+    ? existingScale.range
+    : domain.map((_, index) => palette[index % palette.length]);
+  colorChannel.scale = {
+    ...existingScale,
+    domain,
+    range
+  };
+  if (colorChannel.legend !== null) {
+    colorChannel.legend = {
+      ...(isPlainObject(colorChannel.legend) ? colorChannel.legend : {}),
+      values: domain
+    };
+  }
+}
+
+function sanitizeFacetChannelsForSurvey(encoding) {
+  if (!isPlainObject(encoding)) return;
+  ["column", "row"].forEach((channelName) => {
+    const channel = encoding[channelName];
+    if (isPlainObject(channel)) {
+      delete channel.scale;
+    }
+  });
+}
+
+function surveyStackOrderField(colorField) {
+  const safeField = String(colorField || "series").replace(/[^A-Za-z0-9_]/g, "_");
+  return `__survey_stack_order_${safeField}`;
+}
+
+function buildStackOrderExpression(colorField, domain) {
+  const fieldExpr = `datum[${JSON.stringify(colorField)}]`;
+  return domain
+    .map((value, index) => `${fieldExpr} === ${JSON.stringify(value)} ? ${index} : `)
+    .join("") + domain.length;
+}
+
+function applyStackOrderForSurvey(spec, encoding, runtime, colorDomain) {
+  if (!runtime.colorField || !Array.isArray(colorDomain) || colorDomain.length === 0) return;
+  const orderField = surveyStackOrderField(runtime.colorField);
+  const transforms = Array.isArray(spec.transform) ? spec.transform.slice() : [];
+  const nextTransforms = transforms.filter((transform) => !(isPlainObject(transform) && transform.as === orderField));
+  nextTransforms.push({
+    calculate: buildStackOrderExpression(runtime.colorField, colorDomain),
+    as: orderField
+  });
+  spec.transform = nextTransforms;
+  encoding.order = {
+    field: orderField,
+    type: "quantitative",
+    sort: "descending"
+  };
+  encoding.tooltip = [
+    { field: runtime.xField, type: runtime.xChannel.type || "nominal" },
+    { field: runtime.yField, type: runtime.yChannel.type || "quantitative" },
+    { field: runtime.colorField, type: runtime.colorChannel?.type || "nominal" }
+  ];
+}
+
+function resolveStackedRuntimeForSurvey(encoding) {
+  const xChannel = isPlainObject(encoding.x) ? encoding.x : null;
+  const yChannel = isPlainObject(encoding.y) ? encoding.y : null;
+  const colorChannel = isPlainObject(encoding.color) ? encoding.color : null;
+  const xField = extractSurveyField(xChannel);
+  const yField = extractSurveyField(yChannel);
+  if (!xField || !yField) return null;
+  return { kind: "stacked", encoding, xChannel, yChannel, colorChannel, xField, yField, colorField: extractSurveyField(colorChannel) };
+}
+
+function resolveGroupedRuntimeForSurvey(encoding) {
+  const xChannel = isPlainObject(encoding.x) ? encoding.x : null;
+  const yChannel = isPlainObject(encoding.y) ? encoding.y : null;
+  const colorChannel = isPlainObject(encoding.color) ? encoding.color : null;
+  const xOffsetChannel = isPlainObject(encoding.xOffset) ? encoding.xOffset : null;
+  const columnChannel = isPlainObject(encoding.column) ? encoding.column : null;
+  const rowChannel = isPlainObject(encoding.row) ? encoding.row : null;
+  const facetChannel = extractSurveyField(columnChannel) ? columnChannel : (extractSurveyField(rowChannel) ? rowChannel : null);
+  const xField = extractSurveyField(xChannel);
+  const yField = extractSurveyField(yChannel);
+  if (!xField || !yField) return null;
+  const xOffsetField = extractSurveyField(xOffsetChannel);
+  const colorField = extractSurveyField(colorChannel);
+  return {
+    kind: "grouped",
+    xChannel,
+    yChannel,
+    colorChannel,
+    xOffsetChannel,
+    facetChannel,
+    xField,
+    yField,
+    colorField,
+    seriesField: xOffsetField && xOffsetField !== xField ? xOffsetField : (colorField && colorField !== xField ? colorField : null)
+  };
+}
+
+function applyBarOrderingForSurvey(spec, rows, runtime, palette) {
+  if (!runtime || !Array.isArray(rows) || rows.length === 0) return false;
+
+  if (runtime.kind === "stacked") {
+    const xDomain = resolveSurveyDomain(rows, runtime.xField, runtime.xChannel.sort, runtime.yField);
+    setScaleDomain(runtime.xChannel, xDomain);
+    if (runtime.colorChannel && runtime.colorField) {
+      const colorDomain = resolveDiscreteDomainFromExplicitScaleOrRows(rows, runtime.colorField, runtime.colorChannel.scale);
+      applyColorDomainForSurvey(runtime.colorChannel, colorDomain, palette);
+      applyStackOrderForSurvey(spec, runtime.encoding, runtime, colorDomain);
+    }
+    return true;
+  }
+
+  if (runtime.kind === "grouped") {
+    if (runtime.facetChannel) {
+      const facetField = extractSurveyField(runtime.facetChannel);
+      const hasExplicitFacetSort = Object.prototype.hasOwnProperty.call(runtime.facetChannel, "sort");
+      const facetDomain = resolveSurveyDomain(rows, facetField, runtime.facetChannel.sort, runtime.yField);
+      delete runtime.facetChannel.scale;
+      if (hasExplicitFacetSort && facetDomain.length > 0) {
+        runtime.facetChannel.sort = facetDomain;
+      }
+    }
+
+    const xDomain = resolveSurveyDomain(rows, runtime.xField, runtime.xChannel.sort, runtime.yField);
+    setScaleDomain(runtime.xChannel, xDomain);
+
+    if (runtime.seriesField) {
+      const seriesChannel = runtime.xOffsetChannel && extractSurveyField(runtime.xOffsetChannel) === runtime.seriesField
+        ? runtime.xOffsetChannel
+        : runtime.colorChannel;
+      const seriesDomain = resolveDiscreteDomainFromExplicitScaleOrRows(rows, runtime.seriesField, seriesChannel?.scale);
+      if (runtime.xOffsetChannel && extractSurveyField(runtime.xOffsetChannel) === runtime.seriesField) {
+        setScaleDomain(runtime.xOffsetChannel, seriesDomain);
+      }
+      if (runtime.colorChannel && runtime.colorField === runtime.seriesField) {
+        applyColorDomainForSurvey(runtime.colorChannel, seriesDomain, palette);
+      } else if (runtime.colorChannel && runtime.colorField) {
+        const colorDomain = resolveDiscreteDomainFromExplicitScaleOrRows(rows, runtime.colorField, runtime.colorChannel.scale);
+        applyColorDomainForSurvey(runtime.colorChannel, colorDomain, palette);
+      }
+    } else if (runtime.colorChannel && runtime.colorField) {
+      const colorDomain = resolveDiscreteDomainFromExplicitScaleOrRows(rows, runtime.colorField, runtime.colorChannel.scale);
+      applyColorDomainForSurvey(runtime.colorChannel, colorDomain, palette);
+    }
+    return true;
+  }
+
+  return false;
+}
+
+function getMarkTypeForNode(node, fallbackMark) {
+  return normalizeMarkType(node?.mark ?? fallbackMark);
+}
+
+function collectSurveyRenderNodes(spec) {
+  const baseEncoding = isPlainObject(spec.encoding) ? spec.encoding : {};
+  const baseTransform = Array.isArray(spec.transform) ? spec.transform : [];
+  const nodes = [];
+
+  if (Array.isArray(spec.layer) && spec.layer.length > 0) {
+    spec.layer.forEach((layer) => {
+      nodes.push({
+        node: layer,
+        mark: getMarkTypeForNode(layer, spec.mark),
+        encoding: { ...baseEncoding, ...(isPlainObject(layer?.encoding) ? layer.encoding : {}) },
+        data: layer?.data || spec.data,
+        transforms: [...baseTransform, ...(Array.isArray(layer?.transform) ? layer.transform : [])]
+      });
+    });
+    return nodes;
+  }
+
+  if (isPlainObject(spec.spec)) {
+    const nestedEncoding = isPlainObject(spec.spec.encoding) ? spec.spec.encoding : {};
+    nodes.push({
+      node: spec.spec,
+      mark: getMarkTypeForNode(spec.spec, spec.mark),
+      encoding: { ...baseEncoding, ...nestedEncoding },
+      data: spec.spec.data || spec.data,
+      transforms: [
+        ...baseTransform,
+        ...(Array.isArray(spec.spec.transform) ? spec.spec.transform : [])
+      ]
+    });
+    return nodes;
+  }
+
+  nodes.push({
+    node: spec,
+    mark: getMarkTypeForNode(spec, spec.mark),
+    encoding: baseEncoding,
+    data: spec.data,
+    transforms: baseTransform
+  });
+  return nodes;
+}
+
+function getSurveyCategoryPalette(spec) {
+  const category = spec?.config?.range?.category;
+  return Array.isArray(category) && category.length > 0 ? category : [
+    "#60a5fa",
+    "#fb7185",
+    "#f59e0b",
+    "#10b981",
+    "#c084fc",
+    "#f472b6",
+    "#22d3ee",
+    "#a3e635",
+    "#f97316"
+  ];
+}
+
+async function applySurveyOrderingAndColorStability(spec) {
+  const nodes = collectSurveyRenderNodes(spec);
+  const palette = getSurveyCategoryPalette(spec);
+  const chartType = getChartType(spec);
+
+  for (const item of nodes) {
+    sanitizeFacetChannelsForSurvey(item.encoding);
+    const rows = applySupportedTransforms(
+      (await loadRowsForSpecData(item.data)).map((row) => ({ ...row })),
+      item.transforms
+    );
+    if (!Array.isArray(rows) || rows.length === 0) continue;
+
+    const xChannel = isPlainObject(item.encoding.x) ? item.encoding.x : null;
+    const yChannel = isPlainObject(item.encoding.y) ? item.encoding.y : null;
+    const colorChannel = isPlainObject(item.encoding.color) ? item.encoding.color : null;
+
+    if (item.mark === "bar" && chartType === ChartType.STACKED_BAR) {
+      if (applyBarOrderingForSurvey(spec, rows, resolveStackedRuntimeForSurvey(item.encoding), palette)) continue;
+    }
+
+    if (item.mark === "bar" && (chartType === ChartType.GROUPED_BAR || chartType === ChartType.MULTIPLE_BAR)) {
+      if (applyBarOrderingForSurvey(spec, rows, resolveGroupedRuntimeForSurvey(item.encoding), palette)) continue;
+    }
+
+    if (xChannel && typeof xChannel.field === "string") {
+      const xType = typeof xChannel.type === "string" ? xChannel.type : "nominal";
+      const shouldPreserveBarOrder = item.mark === "bar" && xType !== "quantitative" && xType !== "temporal";
+      const shouldApplyLineSort = item.mark === "line" && xType !== "quantitative" && xType !== "temporal" &&
+        Object.prototype.hasOwnProperty.call(xChannel, "sort");
+      if (shouldPreserveBarOrder || shouldApplyLineSort) {
+        const domain = resolveSurveyDomain(rows, xChannel.field, xChannel.sort, yChannel?.field);
+        if (domain.length > 0) {
+          xChannel.scale = {
+            ...(isPlainObject(xChannel.scale) ? xChannel.scale : {}),
+            domain
+          };
+        }
+      }
+    }
+
+    if (colorChannel && typeof colorChannel.field === "string") {
+      const domain = resolveDiscreteDomainFromExplicitScaleOrRows(rows, colorChannel.field, colorChannel.scale);
+      if (domain.length > 0) {
+        applyColorDomainForSurvey(colorChannel, domain, palette);
+      }
+    }
+  }
+
+  return spec;
+}
+
+function applySurveyTooltipDefaults(spec) {
+  const config = spec.config || {};
+  ["mark", "bar", "line", "area", "point"].forEach((key) => {
+    const existing = isPlainObject(config[key]) ? config[key] : {};
+    config[key] = {
+      ...existing,
+      ...(existing.tooltip === undefined ? { tooltip: true } : {})
+    };
+  });
+  spec.config = config;
+
+  const applyToNode = (node) => {
+    if (!isPlainObject(node)) return;
+    if (Array.isArray(node.layer)) node.layer.forEach(applyToNode);
+    const encoding = isPlainObject(node.encoding) ? node.encoding : {};
+    if (encoding.tooltip === undefined) {
+      node.encoding = {
+        ...encoding,
+        tooltip: { content: "data" }
+      };
+    }
+    if (node.mark !== undefined) {
+      if (typeof node.mark === "string") {
+        node.mark = { type: node.mark, tooltip: true };
+      } else if (isPlainObject(node.mark) && node.mark.tooltip === undefined) {
+        node.mark = { ...node.mark, tooltip: true };
+      }
+    }
+  };
+
+  applyToNode(spec);
+  if (isPlainObject(spec.spec)) applyToNode(spec.spec);
+  return spec;
+}
+
+export async function normalizeChartSpecForSurvey(spec, options = {}) {
+  if (!spec || typeof spec !== "object") return spec;
+  const normalized = normalizeSurveyChartConfig(spec, options);
+  applySurveyTooltipDefaults(normalized);
+  applyAxisLabelOverrides(normalized);
+  await applySurveyOrderingAndColorStability(normalized);
+  return normalized;
+}
+
+function parseCsvLine(line) {
+  const values = [];
+  let current = "";
+  let inQuotes = false;
+
+  for (let i = 0; i < line.length; i += 1) {
+    const char = line[i];
+    const next = line[i + 1];
+
+    if (char === '"' && inQuotes && next === '"') {
+      current += '"';
+      i += 1;
+      continue;
+    }
+
+    if (char === '"') {
+      inQuotes = !inQuotes;
+      continue;
+    }
+
+    if (char === "," && !inQuotes) {
+      values.push(current.trim());
+      current = "";
+      continue;
+    }
+
+    current += char;
+  }
+
+  values.push(current.trim());
+  return values;
+}
+
 function parseCsvRows(text) {
   if (!text || typeof text !== "string") return [];
   const lines = text.trim().split(/\r?\n/).filter(Boolean);
   if (lines.length <= 1) return [];
-  const headers = lines[0].split(",").map(h => h.trim());
+  const headers = parseCsvLine(lines[0]);
   return lines.slice(1).map(line => {
-    const cols = line.split(",");
+    const cols = parseCsvLine(line);
     const row = {};
     headers.forEach((h, idx) => {
       row[h] = (cols[idx] ?? "").trim();
@@ -731,7 +1398,7 @@ async function applyAutoLineDomain(spec) {
   if (yFields.length === 0) return spec;
 
   const dataRef = spec.data || (Array.isArray(spec.layer) ? spec.layer.find(l => l?.data)?.data : null);
-  const rows = await loadRowsForSpecData(dataRef);
+  const rows = applySupportedTransforms(await loadRowsForSpecData(dataRef), spec.transform);
   if (!Array.isArray(rows) || rows.length === 0) return spec;
 
   let minVal = Infinity;
@@ -777,25 +1444,26 @@ export async function renderChart(chartId, spec) {
     }
     
 
-    const chartType = await getChartType(spec);
+    const normalizedSpec = await normalizeChartSpecForSurvey(spec, { renderer: "d3" });
+    const chartType = await getChartType(normalizedSpec);
     switch (chartType) {
         case ChartType.SIMPLE_BAR:
-            await renderSimpleBarChart(chartId, spec);
+            await renderSimpleBarChart(chartId, normalizedSpec);
             break
         case ChartType.STACKED_BAR:
-            await renderStackedBarChart(chartId, spec);
+            await renderStackedBarChart(chartId, normalizedSpec);
             break;
         case ChartType.GROUPED_BAR:
-            await renderGroupedBarChart(chartId, spec);
+            await renderGroupedBarChart(chartId, normalizedSpec);
             break;
         case ChartType.MULTIPLE_BAR:
-            await renderGroupedBarChart(chartId, spec);
+            await renderGroupedBarChart(chartId, normalizedSpec);
             break;
         case ChartType.SIMPLE_LINE:
-            await renderSimpleLineChart(chartId, spec);
+            await renderSimpleLineChart(chartId, normalizedSpec);
             break;
         case ChartType.MULTI_LINE:
-            await renderMultipleLineChart(chartId, spec);
+            await renderMultipleLineChart(chartId, normalizedSpec);
             break;
         default:
             console.warn(`Unknown chartType type: ${chartType}`);
@@ -831,21 +1499,7 @@ export async function renderPlainVegaLiteChart(chartId, spec, options = {}) {
         return null;
     }
 
-    // 스펙 그대로 사용 - config만 보강
-    const enhancedSpec = {
-        ...spec,
-        config: {
-            ...(spec.config || {}),
-            axis: {
-                labelFontSize: 11,
-                titleFontSize: 13,
-                titlePadding: 10,
-                labelPadding: 5,
-                labelLimit: 0,
-                ...(spec.config?.axis || {})
-            }
-        }
-    };
+    const enhancedSpec = await normalizeChartSpecForSurvey(spec, { renderer: "vega-lite" });
 
     await applyAutoLineDomain(enhancedSpec);
 
@@ -856,7 +1510,14 @@ export async function renderPlainVegaLiteChart(chartId, spec, options = {}) {
         ...options
     };
 
-    const result = await embed(target, enhancedSpec, embedOptions);
+    let result;
+    try {
+        result = await embed(target, enhancedSpec, embedOptions);
+    } catch (err) {
+        console.error('renderPlainVegaLiteChart: Vega-Lite render failed', err, enhancedSpec);
+        target.innerHTML = `<div class="chart-placeholder" style="color:red;">Failed to render chart: ${err?.message || err}</div>`;
+        throw err;
+    }
     
     // stripAxisTitles 주석 처리 - 축 제목 유지
     // stripAxisTitles(target);

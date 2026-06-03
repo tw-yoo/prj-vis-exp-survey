@@ -943,3 +943,448 @@ export async function createChartExp(host) {
     });
     try { mo.observe(document.documentElement, { childList: true, subtree: true }); } catch (_) {}
 })();
+
+/* ─────────────────────────────────────────────────────────────
+   Availability scheduler
+   Lets a participant pick which dates (within a window starting
+   today) and which 30-minute time slots (09:00–21:00) they are
+   free for the experiment. Mobile-first: a horizontally scrollable
+   date strip + a wrapped grid of tappable time chips.
+
+   Integrates with the survey response pipeline the same way the
+   ranking component does: a hidden <input name={id}> holds the
+   serialized selection, and a bubbling native `input` event makes
+   the global listener store it in `responses[id]` + persist it.
+   ───────────────────────────────────────────────────────────── */
+
+const AV_WINDOW_DAYS = 14;          // selectable days starting today (inclusive). One-line tunable.
+const AV_SLOT_START_MIN = 9 * 60;   // 09:00 — earliest a session may start
+const AV_SLOT_END_MIN = 21 * 60;    // 21:00 — a session must FINISH by this time
+const AV_SLOT_STEP_MIN = 30;        // start times sit on a 30-minute grid
+const AV_SESSION_MIN = 90;          // each main-study session lasts 1 hour 30 minutes
+const AV_SESSION_LABEL = '1 hour 30 minutes';
+
+const AV_WEEKDAYS_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const AV_WEEKDAYS_FULL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const AV_MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+const avPad2 = n => String(n).padStart(2, '0');
+const avYmd = d => `${d.getFullYear()}-${avPad2(d.getMonth() + 1)}-${avPad2(d.getDate())}`;
+const avAddDays = (d, n) => { const r = new Date(d.getTime()); r.setDate(r.getDate() + n); return r; };
+const avParseYmdNoon = iso => {
+    const [y, m, d] = iso.split('-').map(Number);
+    return new Date(y, m - 1, d, 12, 0, 0, 0); // local noon: DST-safe anchor
+};
+
+// Window = [today, today + (AV_WINDOW_DAYS - 1)] inclusive, in LOCAL time.
+// opts.overrideISO ("YYYY-MM-DD") is a test hook for driving the window deterministically.
+export function computeAvailabilityWindow(today = new Date(), opts = {}) {
+    let base;
+    if (opts && opts.overrideISO && /^\d{4}-\d{2}-\d{2}$/.test(opts.overrideISO)) {
+        base = avParseYmdNoon(opts.overrideISO);
+    } else {
+        base = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 12, 0, 0, 0);
+    }
+    const end = avAddDays(base, AV_WINDOW_DAYS - 1);
+    return { startDate: avYmd(base), endDate: avYmd(end) };
+}
+
+function avEnumerateDates({ startDate, endDate }) {
+    const out = [];
+    let cur = avParseYmdNoon(startDate);
+    let guard = 0;
+    while (avYmd(cur) <= endDate && guard < 400) {
+        out.push({ iso: avYmd(cur), dow: cur.getDay(), dayNum: cur.getDate(), monthShort: AV_MONTHS_SHORT[cur.getMonth()] });
+        cur = avAddDays(cur, 1);
+        guard++;
+    }
+    return out;
+}
+
+const avMinToHHMM = mins => `${avPad2(Math.floor(mins / 60))}:${avPad2(mins % 60)}`;
+
+// Start times on a 30-min grid, capped so a full sessionMin-long session still finishes by endMin.
+function avGenerateSlots(startMin = AV_SLOT_START_MIN, endMin = AV_SLOT_END_MIN, step = AV_SLOT_STEP_MIN, sessionMin = AV_SESSION_MIN) {
+    const lastStart = endMin - sessionMin; // e.g. 21:00 − 1h30m = 19:30 (so a 9:00 PM finish is the latest)
+    const out = [];
+    for (let m = startMin; m <= lastStart; m += step) out.push(avMinToHHMM(m));
+    return out;
+}
+
+const avTimeToMinutes = hhmm => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m; };
+const avFormatTimeLabel = hhmm => {
+    const [h, m] = hhmm.split(':').map(Number);
+    const ampm = h < 12 ? 'AM' : 'PM';
+    const h12 = h % 12 === 0 ? 12 : h % 12;
+    return `${h12}:${avPad2(m)} ${ampm}`;
+};
+
+// End-time label for a session that starts at hhmm and lasts AV_SESSION_MIN.
+const avSessionEndLabel = hhmm => avFormatTimeLabel(avMinToHHMM(avTimeToMinutes(hhmm) + AV_SESSION_MIN));
+
+export function createAvailabilityScheduler({
+    id,
+    labelText = 'Select the dates and times you are available',
+    slotMode = 'points',          // 'points' (25 incl. 21:00) | 'blocks' (24)
+    disablePastToday = true,
+    todayOverride = null,         // "YYYY-MM-DD" test hook
+    initialValue = '',            // responses[id]
+    required = true,
+} = {}) {
+    const windowInfo = computeAvailabilityWindow(new Date(), { overrideISO: todayOverride });
+    const dates = avEnumerateDates(windowInfo);
+    const slots = avGenerateSlots(AV_SLOT_START_MIN, AV_SLOT_END_MIN, AV_SLOT_STEP_MIN, AV_SESSION_MIN);
+    const usingOverride = !!todayOverride;
+    const startIso = windowInfo.startDate;
+    const nowMinutes = (() => { const n = new Date(); return n.getHours() * 60 + n.getMinutes(); })();
+
+    function isSlotDisabled(dateIso, hhmm) {
+        if (!disablePastToday || usingOverride) return false;
+        if (dateIso !== startIso) return false;
+        return avTimeToMinutes(hhmm) < nowMinutes;
+    }
+
+    // ----- state: Map<iso, Set<"HH:MM">> -----
+    const selected = new Map();
+    (function hydrate() {
+        if (!initialValue) return;
+        let parsed;
+        try { parsed = JSON.parse(initialValue); } catch (_) { return; }
+        if (!parsed || typeof parsed !== 'object') return;
+        const validDates = new Set(dates.map(d => d.iso));
+        const validSlots = new Set(slots);
+        Object.entries(parsed).forEach(([date, times]) => {
+            if (!validDates.has(date) || !Array.isArray(times)) return;
+            const set = new Set(times.filter(t => validSlots.has(t) && !isSlotDisabled(date, t)));
+            if (set.size) selected.set(date, set);
+        });
+    })();
+
+    let activeDate = (dates.find(d => (selected.get(d.iso) || new Set()).size) || dates[0]).iso;
+
+    // ----- DOM scaffold -----
+    const root = document.createElement('section');
+    root.className = 'availability-group';
+    root.setAttribute('aria-label', labelText);
+    if (required) root.setAttribute('data-required', 'true');
+    root.setAttribute('data-input-name', id);
+    root.dataset.name = id;
+    root.setAttribute('data-name', id);
+
+    const legend = document.createElement('p');
+    legend.className = 'question';
+    legend.textContent = labelText;
+    root.append(legend);
+
+    const duration = document.createElement('p');
+    duration.className = 'av-duration';
+    const durBadge = document.createElement('span');
+    durBadge.className = 'av-duration-badge';
+    durBadge.textContent = '1h 30m';
+    const durText = document.createElement('span');
+    durText.innerHTML = `Each session lasts <strong>${AV_SESSION_LABEL}</strong>. You only choose a 30-minute <em>start</em> time — every slot shows when the session would finish.`;
+    duration.append(durBadge, durText);
+    root.append(duration);
+
+    const hint = document.createElement('p');
+    hint.className = 'av-hint';
+    hint.textContent = 'Tap a date, then tap every start time you could attend. You can pick several dates.';
+    root.append(hint);
+
+    const hidden = document.createElement('input');
+    hidden.type = 'hidden';
+    hidden.name = id;
+    root.append(hidden);
+
+    const live = document.createElement('div');
+    live.className = 'sr-only';
+    live.setAttribute('aria-live', 'polite');
+    root.append(live);
+
+    // date strip (tablist)
+    const strip = document.createElement('div');
+    strip.className = 'av-strip';
+    strip.setAttribute('role', 'tablist');
+    strip.setAttribute('aria-label', 'Available dates');
+    const pillByIso = new Map();
+    dates.forEach((d, i) => {
+        const pill = document.createElement('button');
+        pill.type = 'button';
+        pill.className = 'av-date-pill';
+        pill.setAttribute('role', 'tab');
+        pill.dataset.date = d.iso;
+
+        const dow = document.createElement('span');
+        dow.className = 'av-date-dow';
+        dow.textContent = AV_WEEKDAYS_SHORT[d.dow];
+        const num = document.createElement('span');
+        num.className = 'av-date-num';
+        num.textContent = String(d.dayNum);
+        const mon = document.createElement('span');
+        mon.className = 'av-date-mon';
+        mon.textContent = d.monthShort;
+        const badge = document.createElement('span');
+        badge.className = 'av-date-badge';
+        badge.setAttribute('aria-hidden', 'true');
+
+        pill.append(dow, num, mon, badge);
+        pill.addEventListener('click', () => setActive(d.iso, true));
+        pill.addEventListener('keydown', e => onStripKeydown(e, i));
+        strip.append(pill);
+        pillByIso.set(d.iso, pill);
+    });
+    root.append(strip);
+
+    // day panel (tabpanel)
+    const panel = document.createElement('div');
+    panel.className = 'av-day-panel';
+    panel.setAttribute('role', 'tabpanel');
+
+    const head = document.createElement('div');
+    head.className = 'av-day-head';
+    const title = document.createElement('span');
+    title.className = 'av-day-title';
+    const actions = document.createElement('div');
+    actions.className = 'av-day-actions';
+    const allBtn = document.createElement('button');
+    allBtn.type = 'button';
+    allBtn.className = 'av-day-all';
+    allBtn.textContent = 'Select all';
+    allBtn.addEventListener('click', selectAllActive);
+    const clearBtn = document.createElement('button');
+    clearBtn.type = 'button';
+    clearBtn.className = 'av-day-clear';
+    clearBtn.textContent = 'Clear';
+    clearBtn.addEventListener('click', clearActive);
+    actions.append(allBtn, clearBtn);
+    head.append(title, actions);
+    panel.append(head);
+
+    const grid = document.createElement('div');
+    grid.className = 'av-slot-grid';
+    grid.setAttribute('role', 'group');
+    panel.append(grid);
+    root.append(panel);
+
+    // running summary
+    const summary = document.createElement('div');
+    summary.className = 'av-summary';
+    summary.setAttribute('aria-live', 'polite');
+    root.append(summary);
+
+    // ----- behavior -----
+    function setActive(iso, focus) {
+        activeDate = iso;
+        dates.forEach(d => {
+            const pill = pillByIso.get(d.iso);
+            const isActive = d.iso === iso;
+            pill.classList.toggle('is-active', isActive);
+            pill.setAttribute('aria-selected', isActive ? 'true' : 'false');
+            pill.tabIndex = isActive ? 0 : -1;
+        });
+        renderPanel();
+        const pill = pillByIso.get(iso);
+        if (pill && focus) {
+            pill.focus();
+            pill.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }
+    }
+
+    function renderPanel() {
+        const d = dates.find(x => x.iso === activeDate) || dates[0];
+        title.textContent = `${AV_WEEKDAYS_FULL[d.dow]}, ${d.monthShort} ${d.dayNum}`;
+        panel.setAttribute('aria-label', `Times for ${title.textContent}`);
+        grid.innerHTML = '';
+        const sel = selected.get(activeDate) || new Set();
+        let anyEnabled = false;
+        slots.forEach(hhmm => {
+            const chip = document.createElement('button');
+            chip.type = 'button';
+            chip.className = 'av-slot';
+            chip.setAttribute('role', 'checkbox');
+            chip.dataset.time = hhmm;
+            const startLabel = avFormatTimeLabel(hhmm);
+            const endLabel = avSessionEndLabel(hhmm);
+            const startSpan = document.createElement('span');
+            startSpan.className = 'av-slot-start';
+            startSpan.textContent = startLabel;
+            const endSpan = document.createElement('span');
+            endSpan.className = 'av-slot-end';
+            endSpan.textContent = `→ ${endLabel}`;
+            chip.append(startSpan, endSpan);
+            chip.setAttribute('aria-label', `${startLabel} to ${endLabel}`);
+            const disabled = isSlotDisabled(activeDate, hhmm);
+            if (disabled) {
+                chip.classList.add('is-disabled');
+                chip.disabled = true;
+                chip.setAttribute('aria-disabled', 'true');
+            } else {
+                anyEnabled = true;
+                chip.addEventListener('click', () => toggleSlot(activeDate, hhmm));
+            }
+            const on = sel.has(hhmm);
+            chip.classList.toggle('is-selected', on && !disabled);
+            chip.setAttribute('aria-checked', on ? 'true' : 'false');
+            grid.append(chip);
+        });
+        allBtn.disabled = !anyEnabled;
+        clearBtn.disabled = sel.size === 0;
+    }
+
+    function toggleSlot(dateIso, hhmm) {
+        let set = selected.get(dateIso);
+        if (!set) { set = new Set(); selected.set(dateIso, set); }
+        const added = !set.has(hhmm);
+        if (added) set.add(hhmm); else set.delete(hhmm);
+        if (!set.size) selected.delete(dateIso);
+        announce(`${avFormatTimeLabel(hhmm)} ${added ? 'selected' : 'removed'}`);
+        renderPanel();
+        commit();
+    }
+
+    function selectAllActive() {
+        const set = new Set();
+        slots.forEach(hhmm => { if (!isSlotDisabled(activeDate, hhmm)) set.add(hhmm); });
+        if (set.size) selected.set(activeDate, set); else selected.delete(activeDate);
+        announce(`All available times selected for ${title.textContent}`);
+        renderPanel();
+        commit();
+    }
+
+    function clearActive() {
+        selected.delete(activeDate);
+        announce(`Cleared all times for ${title.textContent}`);
+        renderPanel();
+        commit();
+    }
+
+    function onStripKeydown(e, index) {
+        let next = null;
+        if (e.key === 'ArrowRight') next = Math.min(dates.length - 1, index + 1);
+        else if (e.key === 'ArrowLeft') next = Math.max(0, index - 1);
+        else if (e.key === 'Home') next = 0;
+        else if (e.key === 'End') next = dates.length - 1;
+        else return;
+        e.preventDefault();
+        setActive(dates[next].iso, true);
+    }
+
+    function announce(msg) { live.textContent = msg; }
+
+    function serialize() {
+        const obj = {};
+        [...selected.keys()].sort().forEach(date => {
+            const arr = [...selected.get(date)].sort();
+            if (arr.length) obj[date] = arr;
+        });
+        return Object.keys(obj).length ? JSON.stringify(obj) : '';
+    }
+
+    function updateBadges() {
+        dates.forEach(d => {
+            const pill = pillByIso.get(d.iso);
+            const count = (selected.get(d.iso) || new Set()).size;
+            const badge = pill.querySelector('.av-date-badge');
+            badge.textContent = count ? String(count) : '';
+            pill.classList.toggle('has-selection', count > 0);
+        });
+    }
+
+    function updateSummary() {
+        let total = 0;
+        selected.forEach(s => { total += s.size; });
+        const dateCount = [...selected.values()].filter(s => s.size).length;
+        summary.innerHTML = '';
+        const headLine = document.createElement('p');
+        headLine.className = 'av-summary-head';
+        if (!total) {
+            headLine.textContent = 'No times selected yet.';
+            summary.append(headLine);
+            return;
+        }
+        headLine.innerHTML = `<strong>${dateCount}</strong> date${dateCount !== 1 ? 's' : ''} · <strong>${total}</strong> time slot${total !== 1 ? 's' : ''} selected`;
+        summary.append(headLine);
+        const list = document.createElement('ul');
+        list.className = 'av-summary-list';
+        dates.forEach(d => {
+            const set = selected.get(d.iso);
+            if (!set || !set.size) return;
+            const li = document.createElement('li');
+            const dateSpan = document.createElement('span');
+            dateSpan.className = 'av-summary-date';
+            dateSpan.textContent = `${AV_WEEKDAYS_SHORT[d.dow]} ${d.monthShort} ${d.dayNum}`;
+            const timesSpan = document.createElement('span');
+            timesSpan.className = 'av-summary-times';
+            timesSpan.textContent = [...set].sort().map(avFormatTimeLabel).join(', ');
+            li.append(dateSpan, timesSpan);
+            list.append(li);
+        });
+        summary.append(list);
+    }
+
+    function commit() {
+        hidden.value = serialize();
+        updateBadges();
+        updateSummary();
+        hidden.dispatchEvent(new Event('input', { bubbles: true })); // -> responses[id] + persist
+        document.dispatchEvent(new CustomEvent('survey-response', { detail: { name: id, value: hidden.value } }));
+    }
+
+    // ----- init -----
+    setActive(activeDate, false);
+    hidden.value = serialize();
+    updateBadges();
+    updateSummary();
+    // After the node is attached (and after the generic restoreResponses runs), push the
+    // possibly-pruned initial value into `responses` so submission reflects the visible grid.
+    queueMicrotask(commit);
+
+    return root;
+}
+
+// --- Auto mount for data-component="availability" placeholders ---
+(function initAvailabilityAutobind() {
+    const SELECTOR = '[data-component="availability"]';
+
+    const mountOne = (host) => {
+        if (!host || host.__availability_mounted__) return;
+        host.__availability_mounted__ = true;
+        const node = createAvailabilityScheduler({
+            id: host.getAttribute('data-id') || host.dataset.id || 'availability_slots',
+            labelText: host.getAttribute('data-label') || host.dataset.label || undefined,
+            slotMode: host.getAttribute('data-slot-mode') || host.dataset.slotMode || 'points',
+            todayOverride: host.getAttribute('data-today') || host.dataset.today || null,
+            disablePastToday: (host.getAttribute('data-disable-past') || host.dataset.disablePast) !== 'false',
+            initialValue: host.getAttribute('data-initial') || '',
+            required: (host.getAttribute('data-required') || 'true') !== 'false',
+        });
+        host.replaceWith(node);
+    };
+
+    const mountAll = (root = document) => {
+        const nodes = root.querySelectorAll ? root.querySelectorAll(SELECTOR) : [];
+        nodes.forEach(mountOne);
+    };
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', () => mountAll());
+    } else {
+        mountAll();
+    }
+
+    const mo = new MutationObserver((mutations) => {
+        for (const m of mutations) {
+            if (m.addedNodes && m.addedNodes.length) {
+                m.addedNodes.forEach((node) => {
+                    if (!(node instanceof Element)) return;
+                    if (node.matches && node.matches(SELECTOR)) {
+                        mountOne(node);
+                    } else {
+                        mountAll(node);
+                    }
+                });
+            }
+        }
+    });
+    try { mo.observe(document.documentElement, { childList: true, subtree: true }); } catch (_) {}
+})();

@@ -155,14 +155,14 @@ async function listCollectionIds() {
   return [];
 }
 
-export async function recordPreRegistration(payload = {}) {
+async function recordRegistration(collectionName, payload = {}, { preserveCreatedAt = true } = {}) {
     if (!payload || typeof payload.email !== 'string' || !payload.email.trim()) {
-        throw new Error('Email is required for pre-registration');
+        throw new Error('Email is required for registration');
     }
     const normalizedEmail = payload.email.trim().toLowerCase();
     const docId = normalizedEmail.replace(/[^a-z0-9]/gi, '_');
-    const path = ['pre-registration', docId];
-    const existing = await getDocument(path);
+    const path = [collectionName, docId];
+    const existing = preserveCreatedAt ? await getDocument(path) : null;
     const fields = {
         email: normalizedEmail,
         updatedAt: new Date()
@@ -171,10 +171,18 @@ export async function recordPreRegistration(payload = {}) {
         if (key === 'email') return;
         fields[key] = value;
     });
-    if (!existing) {
+    if (preserveCreatedAt && !existing) {
         fields.createdAt = new Date();
     }
     await patchDocument(path, fields);
+}
+
+export async function recordPreRegistration(payload = {}) {
+    await recordRegistration('pre-registration', payload);
+}
+
+export async function recordMainRegistration(payload = {}) {
+    await recordRegistration('main-registration', payload, { preserveCreatedAt: false });
 }
 
 export async function validateSurveyCode(code) {
