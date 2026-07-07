@@ -8,8 +8,6 @@ AGENTS.md
 
 *.zip
 
-config.json
-
 ChartQA/chartqa_images_train_shuffled/
 ChartQA/eligible/
 ChartQA/not_eligible/
